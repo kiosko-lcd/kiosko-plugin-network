@@ -47,7 +47,7 @@ export default definePlugin({
     exec: ['ping', 'ping6', 'ip', 'iw', 'nmcli', 'route', 'airport', 'system_profiler', 'netsh', 'cmd', 'powershell'],
     files: ['/proc/net/route'],
   },
-  resources: { memoryMb: 15, cpu: 'low' },
+  resources: { memoryMb: 45, cpu: 'low' },
   widgets: [now, latency, speed, blocker],
   sources: [connectionSource],
   templates: [
