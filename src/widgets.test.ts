@@ -116,7 +116,8 @@ test('speed: down and up in Mbit/s; a message while it is off', () => {
   const r = renderWidget(speed, { size: { w: 320, h: 200 }, locale: 'es', now: NOW });
   assert.ok(r.texts.includes('541') && r.texts.includes('48,2'), r.texts.join(' | '));
   const off = renderWidget(speed, { size: { w: 320, h: 200 }, locale: 'es', now: NOW, sources: { [SOURCE]: variants().find(([n]) => n === 'wired')![1] } });
-  assert.deepEqual(off.texts, ['Test de velocidad desactivado', 'Actívalo en Ajustes → Fuentes de datos']);
+  // The message wraps where the panel's font says: what it says, not where its lines break.
+  assert.equal(off.texts.join(' '), 'Test de velocidad desactivado Actívalo en Ajustes → Fuentes de datos');
 });
 
 test('blocker: the share, the counts with Intl, paused in amber, and a message when not set up', () => {
@@ -134,7 +135,7 @@ test('blocker: the share, the counts with Intl, paused in amber, and a message w
 test('before any data: a waiting message', () => {
   for (const w of WIDGETS) {
     const r = renderWidget(w, { size: { w: 320, h: 200 }, locale: 'en', demo: false });
-    assert.deepEqual(r.texts, ['Measuring the connection…']);
+    assert.equal(r.texts.join(' '), 'Measuring the connection…', w.id);
   }
 });
 
