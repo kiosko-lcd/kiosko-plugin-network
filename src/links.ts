@@ -67,6 +67,8 @@ export interface LinksData {
 export interface LinksOptions {
   everyMin: number;
   downMb: number;
+  /** Connections at once per interface. */
+  streams: number;
   upload: boolean;
   /** Only these interfaces; empty: every one with a default route. */
   only: string[];
@@ -227,23 +229,35 @@ const numbers = (text: string): number[] =>
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
-/** Download Mbit/s from curl's `-w`, timed from the first byte to the last; and the connection time, ms. */
-export function parseDown(text: string): { mbps: number; latency: number } {
+/** One download as curl tells it with `-w`: bytes, connection time (s, after the DNS), first and last byte (s from its start). */
+export function parseDown(text: string): { size: number; connect: number; first: number; total: number } {
   const [code, size, dns, conn, start, total] = numbers(text);
   if (code !== 200) throw new Error(`HTTP ${code} from ${SPEED_HOST}`);
   if (!(size! > 0)) throw new Error('nothing downloaded');
-  let t = total! - start!;
-  if (!(t > 0.05)) t = total!;
-  return { mbps: round1((size! * 8) / (t * 1e6)), latency: round1(Math.max(0.1, (conn! - dns!) * 1000)) };
+  return { size: size!, connect: conn! - dns!, first: start!, total: total! };
 }
 
-/** Upload Mbit/s from curl's `-w`, timed from when the request started going out, less one round trip. */
-export function parseUp(text: string, latencyMs: number): number {
+/** One upload as curl tells it: bytes, when the request started going out and when the answer ended (s from its start). */
+export function parseUp(text: string): { size: number; first: number; total: number } {
   const [code, size, pre, total] = numbers(text);
   if (code !== 200) throw new Error(`HTTP ${code} from ${SPEED_HOST}`);
   if (!(size! > 0)) throw new Error('nothing uploaded');
-  const t = Math.max(0.01, total! - pre! - latencyMs / 1000);
-  return round1((size! * 8) / (t * 1e6));
+  return { size: size!, first: pre!, total: total! };
+}
+
+/**
+ * Mbit/s of transfers that ran side by side, all started at once: every byte,
+ * from the first one moving in any of them to the last one of all (less
+ * `lessS`, the upload's last round trip). One connection alone doesn't fill a
+ * fast line (a 2.5 Gbit/s one needs several), which is why there are a few.
+ */
+export function aggregateMbps(parts: { size: number; first: number; total: number }[], lessS = 0): number {
+  const bytes = parts.reduce((a, p) => a + p.size, 0);
+  const from = Math.min(...parts.map((p) => p.first));
+  const to = Math.max(...parts.map((p) => p.total));
+  let t = to - from - lessS;
+  if (!(t > 0.02)) t = Math.max(0.02, to);
+  return round1((bytes * 8) / (t * 1e6));
 }
 
 /** What `--interface` takes: the device name on Linux and macOS, the address on Windows. */
@@ -252,30 +266,34 @@ export const pinOf = (l: Pick<Link, 'iface' | 'address'>, os: NodeJS.Platform): 
 export interface MeasureDeps {
   run: Run;
   os: NodeJS.Platform;
-  /** A file of `mb` megabytes to upload; its path. */
-  uploadFile: (mb: number) => Promise<string>;
   agent?: string;
   signal?: AbortSignal;
 }
 
-/** Download (and upload, unless off) through one interface. */
-export async function measureLink(l: Link, o: { downMb: number; upload: boolean }, d: MeasureDeps, at: number): Promise<LinkPoint> {
+/** Download (and upload, unless off) through one interface, `streams` connections at once, `downMb` among them all. */
+export async function measureLink(l: Link, o: { downMb: number; upload: boolean; streams?: number }, d: MeasureDeps, at: number): Promise<LinkPoint> {
   const sink = d.os === 'win32' ? 'NUL' : '/dev/null';
   const curl = d.os === 'win32' ? 'curl.exe' : 'curl';
   const common = ['-s', '-S', '-o', sink, '--interface', pinOf(l, d.os), '--connect-timeout', '10', '-A', d.agent ?? 'Kiosko (+https://kioskolcd.dev)'];
-  const exec = async (args: string[], timeoutMs: number) => {
-    const r = await d.run(curl, args, { timeoutMs, ...(d.signal ? { signal: d.signal } : {}) });
+  const exec = async (args: string[], timeoutMs: number, input?: Uint8Array) => {
+    const r = await d.run(curl, args, { timeoutMs, ...(d.signal ? { signal: d.signal } : {}), ...(input ? { input } : {}) });
     if (r.code !== 0) throw new Error((r.stderr.trim().split(/\r?\n/).pop() || `curl exited with ${r.code}`).replace(/^curl:\s*/, ''));
     return r.stdout;
   };
-  const bytes = Math.round(o.downMb * 1e6);
-  const dn = parseDown(await exec([...common, '--max-time', '90', '-w', DOWN_FMT, `${BASE}/__down?bytes=${bytes}`], 100_000));
+  const n = Math.max(1, Math.min(16, Math.round(o.streams ?? 1)));
+  const each = Math.max(100_000, Math.round((o.downMb * 1e6) / n));
+  const times = (k: number) => Array.from({ length: k }, (_, i) => i);
+  const downs = (await Promise.all(times(n).map(() => exec([...common, '--max-time', '90', '-w', DOWN_FMT, `${BASE}/__down?bytes=${each}`], 100_000)))).map(parseDown);
+  const latency = round1(Math.max(0.1, Math.min(...downs.map((x) => x.connect)) * 1000));
+  const down = aggregateMbps(downs);
   let up: number | null = null;
   if (o.upload) {
-    const file = await d.uploadFile(Math.max(1, Math.round(o.downMb / 2)));
-    up = parseUp(await exec([...common, '--max-time', '90', '-X', 'POST', '-H', 'Content-Type: application/octet-stream', '--data-binary', `@${file}`, '-w', UP_FMT, `${BASE}/__up`], 100_000), dn.latency);
+    // Zeros on curl's stdin: no file to write (an isolated plugin may write nowhere but its data folder).
+    const body = new Uint8Array(Math.max(50_000, Math.round(each / 2)));
+    const ups = (await Promise.all(times(n).map(() => exec([...common, '--max-time', '90', '-X', 'POST', '-H', 'Content-Type: application/octet-stream', '-T', '-', '-w', UP_FMT, `${BASE}/__up`], 100_000, body)))).map(parseUp);
+    up = aggregateMbps(ups, latency / 1000);
   }
-  return { at, down: dn.mbps, up, latency: dn.latency };
+  return { at, down, up, latency };
 }
 
 // ── Schedule and history ─────────────────────────────────────────────────

@@ -10,6 +10,7 @@ import {
   discoverLinks,
   LinksMonitor,
   nextRoundAt,
+  aggregateMbps,
   parseDown,
   parseHardwarePorts,
   parseIpAddrs,
@@ -78,13 +79,17 @@ test('discovery on Linux: cable first (lowest metric), Wi-Fi told apart by /sys'
   );
 });
 
-test("curl's numbers: download timed from the first byte, upload less a round trip", () => {
-  // 10 MB, first byte at 0.2 s, last at 0.4 s: 400 Mbit/s; connection 12 ms after the DNS.
-  assert.deepEqual(parseDown('200 10000000 0.002 0.014 0.200 0.400'), { mbps: 400, latency: 12 });
-  // 5 MB from 0.05 s to 0.162 s, less 12 ms: 0.1 s → 400 Mbit/s.
-  assert.equal(parseUp('200 5000000 0.050 0.162', 12), 400);
+test("curl's numbers, and several connections at once added up from the first byte to the last", () => {
+  assert.deepEqual(parseDown('200 10000000 0.002 0.014 0.200 0.400'), { size: 1e7, connect: 0.012, first: 0.2, total: 0.4 });
+  assert.deepEqual(parseUp('200 5000000 0.050 0.162'), { size: 5e6, first: 0.05, total: 0.162 });
   assert.throws(() => parseDown('403 0 0 0 0 0'), /HTTP 403/);
   assert.throws(() => parseDown('200 0 0 0 0 0.1'), /nothing downloaded/);
+  // One: 10 MB from 0.2 s to 0.4 s, 400 Mbit/s.
+  assert.equal(aggregateMbps([{ size: 1e7, first: 0.2, total: 0.4 }]), 400);
+  // Four of 10 MB side by side, from the first byte (0.2 s) to the last (0.36 s): 2000 Mbit/s.
+  assert.equal(aggregateMbps([0.2, 0.21, 0.22, 0.2].map((first, i) => ({ size: 1e7, first, total: [0.34, 0.36, 0.35, 0.33][i]! }))), 2000);
+  // Upload: less the last round trip.
+  assert.equal(aggregateMbps([{ size: 5e6, first: 0.05, total: 0.162 }], 0.012), 400);
 });
 
 test('schedule: never in the first minute, every N minutes after, sooner after a failed round', () => {
@@ -96,13 +101,16 @@ test('schedule: never in the first minute, every N minutes after, sooner after a
 
 /** A fake curl: per interface, how fast; records what it ran. */
 function fakeRun(speeds: Record<string, number | 'fail'>, calls: string[][]): Run {
-  return async (cmd, args) => {
+  return async (cmd, args, o) => {
     if (cmd === 'ip') return args.includes('route') ? { stdout: IP_ROUTES, stderr: '', code: 0 } : { stdout: '[]', stderr: '', code: 0 };
     calls.push([cmd, ...args]);
     const iface = args[args.indexOf('--interface') + 1]!;
     const v = speeds[iface];
     if (v === 'fail') return { stdout: '', stderr: 'curl: (28) Connection timed out after 10001 milliseconds', code: 28 };
-    if (args.includes('POST')) return { stdout: `200 5000000 0.050 ${(0.05 + 0.012 + (5e6 * 8) / (v! * 1e6 / 2)).toFixed(3)}`, stderr: '', code: 0 };
+    if (args.includes('POST')) {
+      assert.ok(o.input && o.input.byteLength === 5_000_000 && args.includes('-T'), 'the upload goes on stdin');
+      return { stdout: `200 5000000 0.050 ${(0.05 + 0.012 + (5e6 * 8) / (v! * 1e6 / 2)).toFixed(3)}`, stderr: '', code: 0 };
+    }
     return { stdout: `200 10000000 0.002 0.014 0.200 ${(0.2 + (1e7 * 8) / (v! * 1e6)).toFixed(3)}`, stderr: '', code: 0 };
   };
 }
@@ -112,12 +120,12 @@ function memStore() {
   return { store: { load: async () => structuredClone(saved), save: async (s: LinksSaved) => void (saved = structuredClone(s)) }, get: () => saved };
 }
 
-const OPTS = { everyMin: 30, downMb: 10, upload: true, only: [] as string[], historyMs: 24 * 3_600_000 };
+const OPTS = { everyMin: 30, downMb: 10, streams: 1, upload: true, only: [] as string[], historyMs: 24 * 3_600_000 };
 
 test('monitor: a round measures each interface in turn through itself, keeps the history, then waits', async () => {
   const calls: string[][] = [];
   const mem = memStore();
-  const m = new LinksMonitor({ run: fakeRun({ enp89s0: 900, wlp88s0: 450 }, calls), os: 'linux', exists: async (p) => p.endsWith('enp89s0/device'), uploadFile: async () => '/tmp/x.bin', store: mem.store }, NOW);
+  const m = new LinksMonitor({ run: fakeRun({ enp89s0: 900, wlp88s0: 450 }, calls), os: 'linux', exists: async (p) => p.endsWith('enp89s0/device'), store: mem.store }, NOW);
   let d = await m.read(OPTS, NOW);
   assert.equal(d.links.length, 2);
   assert.equal(d.nextAt, NOW + 60_000);
@@ -145,7 +153,7 @@ test('monitor: a round measures each interface in turn through itself, keeps the
 test('monitor: a failing interface gets a failed point, the other carries on; curl missing is said', async () => {
   const calls: string[][] = [];
   const mem = memStore();
-  const m = new LinksMonitor({ run: fakeRun({ enp89s0: 900, wlp88s0: 'fail' }, calls), os: 'linux', exists: async () => false, uploadFile: async () => '/tmp/x.bin', store: mem.store }, NOW - 3_600_000);
+  const m = new LinksMonitor({ run: fakeRun({ enp89s0: 900, wlp88s0: 'fail' }, calls), os: 'linux', exists: async () => false, store: mem.store }, NOW - 3_600_000);
   await m.read(OPTS, NOW);
   await m.idle();
   const d = await m.read(OPTS, NOW + 1000);
@@ -157,7 +165,7 @@ test('monitor: a failing interface gets a failed point, the other carries on; cu
     if (cmd === 'ip') return args.includes('route') ? { stdout: IP_ROUTES, stderr: '', code: 0 } : { stdout: '[]', stderr: '', code: 0 };
     throw Object.assign(new Error('spawn curl ENOENT'), { code: 'ENOENT' });
   };
-  const m2 = new LinksMonitor({ run: missing, os: 'linux', exists: async () => false, uploadFile: async () => '/tmp/x.bin', store: memStore().store }, NOW - 3_600_000);
+  const m2 = new LinksMonitor({ run: missing, os: 'linux', exists: async () => false, store: memStore().store }, NOW - 3_600_000);
   await m2.read(OPTS, NOW);
   await m2.idle();
   assert.equal((await m2.read(OPTS, NOW + 1000)).error, 'curl not found');
@@ -165,7 +173,7 @@ test('monitor: a failing interface gets a failed point, the other carries on; cu
 
 test('monitor: only the chosen interfaces', async () => {
   const calls: string[][] = [];
-  const m = new LinksMonitor({ run: fakeRun({ enp89s0: 900, wlp88s0: 450 }, calls), os: 'linux', exists: async () => false, uploadFile: async () => '/tmp/x.bin', store: memStore().store }, NOW - 3_600_000);
+  const m = new LinksMonitor({ run: fakeRun({ enp89s0: 900, wlp88s0: 450 }, calls), os: 'linux', exists: async () => false, store: memStore().store }, NOW - 3_600_000);
   const d = await m.read({ ...OPTS, only: ['wlp88s0'], upload: false }, NOW);
   await m.idle();
   assert.deepEqual(d.links.map((l) => l.iface), ['wlp88s0']);
@@ -236,4 +244,25 @@ test('the history lives in memory: $XDG_RUNTIME_DIR, else the temporary folder, 
   assert.notEqual(a, ramDir('/elsewhere', { XDG_RUNTIME_DIR: '/run/user/1000' }));
   const { tmpdir } = await import('node:os');
   assert.ok(ramDir('/x', {}).startsWith(tmpdir()));
+});
+
+test('monitor: several connections at once per interface, the size shared among them', async () => {
+  const calls: string[][] = [];
+  const run: Run = async (cmd, args, o) => {
+    if (cmd === 'ip') return args.includes('route') ? { stdout: IP_ROUTES, stderr: '', code: 0 } : { stdout: '[]', stderr: '', code: 0 };
+    calls.push(args);
+    if (args.includes('POST')) return { stdout: `200 ${o.input!.byteLength} 0.05 0.25`, stderr: '', code: 0 };
+    const bytes = Number(/bytes=(\d+)/.exec(args.at(-1)!)![1]);
+    return { stdout: `200 ${bytes} 0.002 0.014 0.2 0.3`, stderr: '', code: 0 };
+  };
+  const m = new LinksMonitor({ run, os: 'linux', exists: async () => false, store: memStore().store }, NOW - 3_600_000);
+  await m.read({ ...OPTS, only: ['enp89s0'], streams: 4, downMb: 40 }, NOW);
+  await m.idle();
+  const d = await m.read({ ...OPTS, only: ['enp89s0'], streams: 4, downMb: 40 }, NOW + 1000);
+  assert.equal(calls.filter((a) => !a.includes('POST')).length, 4);
+  assert.ok(calls.filter((a) => !a.includes('POST')).every((a) => a.at(-1)!.endsWith('bytes=10000000')));
+  assert.equal(calls.filter((a) => a.includes('POST')).length, 4);
+  // 40 MB in 0.1 s: 3200 Mbit/s; 4 × 5 MB up between 0.05 and 0.25 s less 12 ms: ~851.
+  assert.equal(d.links[0]!.last!.down, 3200);
+  assert.ok(Math.abs(d.links[0]!.last!.up! - 851) < 2, String(d.links[0]!.last!.up));
 });

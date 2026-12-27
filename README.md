@@ -122,8 +122,9 @@ Download and upload speed of every interface with a way out to the internet (cab
 
 | Option | Type | Default | |
 |---|---|---|---|
-| `everyMin` | number | `60` | Measure every. Minutes between rounds; each round measures every interface in turn. Each interface moves about 1.5 times the size below (15 MB by default): two interfaces every hour is some 720 MB a day. |
-| `downMb` | number | `10` | Download size. Plus half as much uploaded. Larger is steadier on fast lines (over 300 Mbit/s) and costs more data. |
+| `everyMin` | number | `60` | Measure every. Minutes between rounds; each round measures every interface in turn. Each interface moves about 1.5 times the size below (37.5 MB by default): two interfaces every hour is some 1.8 GB a day. |
+| `downMb` | number | `25` | Download size. Shared among the connections, plus half as much uploaded. Fast lines need more to be measured well: some 25 MB per 500 Mbit/s (100 MB for a 2 Gbit/s one), at the cost of the data. |
+| `streams` | number | `4` | Connections at once. One connection alone does not fill a fast line (over 1 Gbit/s needs several), as speed tests know. |
 | `upload` | boolean | `true` | Measure the upload too |
 | `only` | list | `[]` | Only these interfaces. Empty: every interface with a default route. Otherwise their names (eth0, wlan0, en0) or, on Windows, their addresses. |
 | `historyMs` | duration (ms) | `86400000` | History for the graph |
@@ -221,7 +222,9 @@ read it as "is my line as usual", not as a certificate.
 `network/links` measures **every interface with a default route** (cable,
 Wi-Fi, a USB modem…), not just the one the system prefers: each through
 itself, one after another (never two at once: they share the line out), with
-`curl --interface` against the same Cloudflare endpoints as the speed test.
+`curl --interface` against the same Cloudflare endpoints as the speed test,
+several connections at once (`streams`, 4 by default: one alone does not
+fill a line over 1 Gbit/s), the size (`downMb`) shared among them.
 `--interface` pins the connection to the device (SO_BINDTODEVICE on Linux,
 IP_BOUND_IF on macOS, the interface's address on Windows), so the Wi-Fi is
 measured through the Wi-Fi even when the cable is the default route. Node's
@@ -229,10 +232,14 @@ own `fetch` can't do that, which is why this one needs `curl` (shipped with
 macOS and Windows 10 and later, a package away on Linux).
 
 - **How often**: `everyMin` minutes (an hour by default), and only while a
-  widget shows it. Each interface moves 1.5 × `downMb` (15 MB by default).
-- **History**: a day by default (`historyMs`, up to a week), kept in memory
-  (`$XDG_RUNTIME_DIR`, a tmpfs on Linux, or the system's temporary folder),
-  never on the disk: it outlives a restart of Kiosko, not one of the machine.
+  widget shows it. Each interface moves 1.5 × `downMb` (37.5 MB by default); a 2 Gbit/s line wants some 100 MB to be measured well.
+- **History**: a day by default (`historyMs`, up to a week), kept in memory,
+  never on the disk: in `$XDG_RUNTIME_DIR` (a tmpfs on Linux) or the
+  system's temporary folder when the plugin may write there, where it
+  outlives a restart of Kiosko; in the plugin's own process when it runs
+  isolated (it may then write only to its data folder, on the disk), where a
+  restart of Kiosko starts it again. The upload goes to curl on its stdin: no
+  file is written either.
 - **The graph**: one line per interface (download, or upload in the widget's
   options), a red tick where a measurement failed; the last figures big above it.
 
