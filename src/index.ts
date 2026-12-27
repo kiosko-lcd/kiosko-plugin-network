@@ -14,12 +14,16 @@ import { blocker } from './widget-blocker.ts';
 import { latency } from './widget-latency.ts';
 import { now } from './widget-now.ts';
 import { speed } from './widget-speed.ts';
+import { links } from './widget-links.ts';
+import { linksSource } from './source-links.ts';
 
 export { connectionSource } from './source.ts';
 export { blocker } from './widget-blocker.ts';
 export { latency } from './widget-latency.ts';
 export { now } from './widget-now.ts';
 export { speed } from './widget-speed.ts';
+export { links } from './widget-links.ts';
+export { linksSource } from './source-links.ts';
 
 export default definePlugin({
   id: 'network',
@@ -42,14 +46,14 @@ export default definePlugin({
   languages: LANGUAGES,
   permissions: {
     // Pinged by default (ICMP, or TCP :443): 1.1.1.1 and 8.8.8.8; the public IP from Cloudflare (ipify and icanhazip only if chosen);
-    // the speed test (off by default); `user` for the targets and the Pi-hole / AdGuard address typed in the options; `lan` for the router.
+    // the speed test (off by default) and the speed of each interface (curl, only while its widget is shown); `user` for the targets and the Pi-hole / AdGuard address typed in the options; `lan` for the router.
     network: ['1.1.1.1', '8.8.8.8', ...IP_SERVICES.slice(1).map((s) => s.host), SPEED_HOST, 'lan', 'user'],
-    exec: ['ping', 'ping6', 'ip', 'iw', 'nmcli', 'route', 'airport', 'system_profiler', 'netsh', 'cmd', 'powershell'],
-    files: ['/proc/net/route'],
+    exec: ['ping', 'ping6', 'ip', 'iw', 'nmcli', 'route', 'airport', 'system_profiler', 'netsh', 'cmd', 'powershell', 'curl', 'curl.exe', 'netstat', 'networksetup', 'ipconfig'],
+    files: ['/proc/net/route', '/sys/class/net'],
   },
   resources: { memoryMb: 45, cpu: 'low' },
-  widgets: [now, latency, speed, blocker],
-  sources: [connectionSource],
+  widgets: [now, latency, speed, links, blocker],
+  sources: [connectionSource, linksSource],
   templates: [
     {
       id: 'network',
