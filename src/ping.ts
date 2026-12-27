@@ -24,11 +24,11 @@ export interface ProbeResult {
 }
 
 /** Runs a program; resolves with its output and exit code even when the code isn't 0. Rejects when it can't run (`ENOENT`) or times out. */
-export type Run = (cmd: string, args: string[], o: { timeoutMs: number; signal?: AbortSignal }) => Promise<{ stdout: string; stderr: string; code: number }>;
+export type Run = (cmd: string, args: string[], o: { timeoutMs: number; signal?: AbortSignal; input?: Uint8Array }) => Promise<{ stdout: string; stderr: string; code: number }>;
 
-export const execRun: Run = (cmd, args, { timeoutMs, signal }) =>
+export const execRun: Run = (cmd, args, { timeoutMs, signal, input }) =>
   new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       cmd,
       args,
       { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, windowsHide: true, encoding: 'utf8', ...(signal ? { signal } : {}), env: { ...process.env, LC_ALL: 'C', LANG: 'C' } },
@@ -38,6 +38,9 @@ export const execRun: Run = (cmd, args, { timeoutMs, signal }) =>
         resolve({ stdout: String(stdout), stderr: String(stderr), code: e ? (e.code as unknown as number) : 0 });
       },
     );
+    // What it reads on stdin (curl's upload), or nothing: stdin closed at once.
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(input);
   });
 
 const TIME = /[=<]\s*(\d+(?:[.,]\d+)?)\s*ms\b/i;

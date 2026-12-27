@@ -1120,7 +1120,8 @@
       "options": {
         "default": {
           "everyMin": 60,
-          "downMb": 10,
+          "downMb": 25,
+          "streams": 4,
           "upload": true,
           "only": [],
           "historyMs": 86400000
@@ -1130,7 +1131,7 @@
         "properties": {
           "everyMin": {
             "title": "Measure every",
-            "description": "Minutes between rounds; each round measures every interface in turn. Each interface moves about 1.5 times the size below (15 MB by default): two interfaces every hour is some 720 MB a day.",
+            "description": "Minutes between rounds; each round measures every interface in turn. Each interface moves about 1.5 times the size below (37.5 MB by default): two interfaces every hour is some 1.8 GB a day.",
             "default": 60,
             "x-ui": {
               "label": {
@@ -1141,11 +1142,11 @@
                 "zh-Hant": "測量間隔"
               },
               "help": {
-                "en": "Minutes between rounds; each round measures every interface in turn. Each interface moves about 1.5 times the size below (15 MB by default): two interfaces every hour is some 720 MB a day.",
-                "es": "Minutos entre rondas; cada ronda mide las interfaces una tras otra. Cada interfaz mueve 1,5 veces el tamaño de abajo (15 MB por defecto): dos interfaces cada hora son unos 720 MB al día.",
-                "de": "Minuten zwischen den Runden; jede Runde misst die Schnittstellen nacheinander. Jede Schnittstelle überträgt etwa das 1,5-Fache der Größe unten (standardmäßig 15 MB): zwei Schnittstellen jede Stunde sind rund 720 MB am Tag.",
-                "zh-Hans": "两轮之间的分钟数；每轮依次测量各个接口。每个接口消耗约为下方大小的 1.5 倍（默认 15 MB）：两个接口每小时测一次约每天 720 MB。",
-                "zh-Hant": "兩輪之間的分鐘數；每輪依次測量各個介面。每個介面消耗約為下方大小的 1.5 倍（預設 15 MB）：兩個介面每小時測一次約每天 720 MB。"
+                "en": "Minutes between rounds; each round measures every interface in turn. Each interface moves about 1.5 times the size below (37.5 MB by default): two interfaces every hour is some 1.8 GB a day.",
+                "es": "Minutos entre rondas; cada ronda mide las interfaces una tras otra. Cada interfaz mueve 1,5 veces el tamaño de abajo (37,5 MB por defecto): dos interfaces cada hora son unos 1,8 GB al día.",
+                "de": "Minuten zwischen den Runden; jede Runde misst die Schnittstellen nacheinander. Jede Schnittstelle überträgt etwa das 1,5-Fache der Größe unten (standardmäßig 37,5 MB): zwei Schnittstellen jede Stunde sind rund 1,8 GB am Tag.",
+                "zh-Hans": "两轮之间的分钟数；每轮依次测量各个接口。每个接口消耗约为下方大小的 1.5 倍（默认 37.5 MB）：两个接口每小时测一次约每天 1.8 GB。",
+                "zh-Hant": "兩輪之間的分鐘數；每輪依次測量各個介面。每個介面消耗約為下方大小的 1.5 倍（預設 37.5 MB）：兩個介面每小時測一次約每天 1.8 GB。"
               },
               "unit": "min"
             },
@@ -1155,8 +1156,8 @@
           },
           "downMb": {
             "title": "Download size",
-            "description": "Plus half as much uploaded. Larger is steadier on fast lines (over 300 Mbit/s) and costs more data.",
-            "default": 10,
+            "description": "Shared among the connections, plus half as much uploaded. Fast lines need more to be measured well: some 25 MB per 500 Mbit/s (100 MB for a 2 Gbit/s one), at the cost of the data.",
+            "default": 25,
             "x-ui": {
               "label": {
                 "en": "Download size",
@@ -1166,18 +1167,43 @@
                 "zh-Hant": "下載大小"
               },
               "help": {
-                "en": "Plus half as much uploaded. Larger is steadier on fast lines (over 300 Mbit/s) and costs more data.",
-                "es": "Más la mitad de subida. Más grande es más estable en líneas rápidas (más de 300 Mbit/s) y gasta más datos.",
-                "de": "Plus die Hälfte im Upload. Größer ist bei schnellen Leitungen (über 300 Mbit/s) stabiler und kostet mehr Daten.",
-                "zh-Hans": "另加一半的上传量。数值越大，在高速线路（300 Mbit/s 以上）上越稳定，但更耗流量。",
-                "zh-Hant": "另加一半的上傳量。數值越大，在高速線路（300 Mbit/s 以上）上越穩定，但更耗流量。"
+                "en": "Shared among the connections, plus half as much uploaded. Fast lines need more to be measured well: some 25 MB per 500 Mbit/s (100 MB for a 2 Gbit/s one), at the cost of the data.",
+                "es": "Repartido entre las conexiones, más la mitad de subida. Las líneas rápidas necesitan más para medirse bien: unos 25 MB por cada 500 Mbit/s (100 MB para una de 2 Gbit/s), a costa de los datos.",
+                "de": "Auf die Verbindungen verteilt, plus die Hälfte im Upload. Schnelle Leitungen brauchen mehr, um gut gemessen zu werden: rund 25 MB je 500 Mbit/s (100 MB bei 2 Gbit/s), auf Kosten der Daten.",
+                "zh-Hans": "分摊到各个连接，另加一半的上传量。高速线路需要更多数据才能测准：每 500 Mbit/s 约 25 MB（2 Gbit/s 约 100 MB），代价是更耗流量。",
+                "zh-Hant": "分攤到各個連線，另加一半的上傳量。高速線路需要更多資料才能測準：每 500 Mbit/s 約 25 MB（2 Gbit/s 約 100 MB），代價是更耗流量。"
               },
               "advanced": true,
               "unit": "MB"
             },
             "type": "integer",
+            "minimum": 2,
+            "maximum": 500
+          },
+          "streams": {
+            "title": "Connections at once",
+            "description": "One connection alone does not fill a fast line (over 1 Gbit/s needs several), as speed tests know.",
+            "default": 4,
+            "x-ui": {
+              "label": {
+                "en": "Connections at once",
+                "es": "Conexiones a la vez",
+                "de": "Gleichzeitige Verbindungen",
+                "zh-Hans": "同时连接数",
+                "zh-Hant": "同時連線數"
+              },
+              "help": {
+                "en": "One connection alone does not fill a fast line (over 1 Gbit/s needs several), as speed tests know.",
+                "es": "Una sola conexión no llena una línea rápida (más de 1 Gbit/s necesita varias), como saben los tests de velocidad.",
+                "de": "Eine Verbindung allein füllt keine schnelle Leitung (über 1 Gbit/s braucht mehrere), wie Geschwindigkeitstests wissen.",
+                "zh-Hans": "单个连接无法跑满高速线路（1 Gbit/s 以上需要多个连接），测速工具都是这样做的。",
+                "zh-Hant": "單一連線無法跑滿高速線路（1 Gbit/s 以上需要多個連線），測速工具都是這樣做的。"
+              },
+              "advanced": true
+            },
+            "type": "integer",
             "minimum": 1,
-            "maximum": 100
+            "maximum": 16
           },
           "upload": {
             "title": "Measure the upload too",

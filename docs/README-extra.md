@@ -91,7 +91,9 @@ read it as "is my line as usual", not as a certificate.
 `network/links` measures **every interface with a default route** (cable,
 Wi-Fi, a USB modem…), not just the one the system prefers: each through
 itself, one after another (never two at once: they share the line out), with
-`curl --interface` against the same Cloudflare endpoints as the speed test.
+`curl --interface` against the same Cloudflare endpoints as the speed test,
+several connections at once (`streams`, 4 by default: one alone does not
+fill a line over 1 Gbit/s), the size (`downMb`) shared among them.
 `--interface` pins the connection to the device (SO_BINDTODEVICE on Linux,
 IP_BOUND_IF on macOS, the interface's address on Windows), so the Wi-Fi is
 measured through the Wi-Fi even when the cable is the default route. Node's
@@ -99,10 +101,14 @@ own `fetch` can't do that, which is why this one needs `curl` (shipped with
 macOS and Windows 10 and later, a package away on Linux).
 
 - **How often**: `everyMin` minutes (an hour by default), and only while a
-  widget shows it. Each interface moves 1.5 × `downMb` (15 MB by default).
-- **History**: a day by default (`historyMs`, up to a week), kept in memory
-  (`$XDG_RUNTIME_DIR`, a tmpfs on Linux, or the system's temporary folder),
-  never on the disk: it outlives a restart of Kiosko, not one of the machine.
+  widget shows it. Each interface moves 1.5 × `downMb` (37.5 MB by default); a 2 Gbit/s line wants some 100 MB to be measured well.
+- **History**: a day by default (`historyMs`, up to a week), kept in memory,
+  never on the disk: in `$XDG_RUNTIME_DIR` (a tmpfs on Linux) or the
+  system's temporary folder when the plugin may write there, where it
+  outlives a restart of Kiosko; in the plugin's own process when it runs
+  isolated (it may then write only to its data folder, on the disk), where a
+  restart of Kiosko starts it again. The upload goes to curl on its stdin: no
+  file is written either.
 - **The graph**: one line per interface (download, or upload in the widget's
   options), a red tick where a measurement failed; the last figures big above it.
 
