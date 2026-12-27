@@ -300,14 +300,16 @@ export async function measureLink(l: Link, o: { downMb: number; upload: boolean;
 
 /** A round never starts in the first minute after starting (a restart isn't a test). */
 export const FIRST_DELAY_MS = 60_000;
-/** After a round where every interface failed, the next try comes this soon at the latest. */
-export const RETRY_MS = 10 * 60_000;
 /** Most points kept per interface, whatever the history asked. */
 export const MAX_POINTS = 2000;
 
+/**
+ * When the next round is due. A failed one waits its whole interval too:
+ * retrying sooner is what gets a client refused by the test server (403).
+ */
 export function nextRoundAt(p: { everyMs: number; startedAt: number; lastAt: number | null; lastFailed: boolean }): number {
   const after = [p.startedAt + FIRST_DELAY_MS];
-  if (p.lastAt !== null) after.push(p.lastAt + (p.lastFailed ? Math.min(p.everyMs, RETRY_MS) : p.everyMs));
+  if (p.lastAt !== null) after.push(p.lastAt + p.everyMs);
   return Math.max(...after);
 }
 

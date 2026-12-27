@@ -92,11 +92,11 @@ test("curl's numbers, and several connections at once added up from the first by
   assert.equal(aggregateMbps([{ size: 5e6, first: 0.05, total: 0.162 }], 0.012), 400);
 });
 
-test('schedule: never in the first minute, every N minutes after, sooner after a failed round', () => {
+test('schedule: never in the first minute, every N minutes after, a failed round too', () => {
   const start = NOW;
   assert.equal(nextRoundAt({ everyMs: 30 * 60_000, startedAt: start, lastAt: null, lastFailed: false }), start + 60_000);
   assert.equal(nextRoundAt({ everyMs: 30 * 60_000, startedAt: start, lastAt: start - 10 * 60_000, lastFailed: false }), start + 20 * 60_000);
-  assert.equal(nextRoundAt({ everyMs: 60 * 60_000, startedAt: start - 3_600_000, lastAt: start, lastFailed: true }), start + 10 * 60_000);
+  assert.equal(nextRoundAt({ everyMs: 60 * 60_000, startedAt: start - 3_600_000, lastAt: start, lastFailed: true }), start + 60 * 60_000);
 });
 
 /** A fake curl: per interface, how fast; records what it ran. */
