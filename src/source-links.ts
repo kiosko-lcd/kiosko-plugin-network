@@ -144,7 +144,7 @@ export const linksSource = defineSource({
     if (!m) {
       const dir = ramDir(ctx.dataDir);
       m = new LinksMonitor({ run: execRun, os: process.platform, exists, store: ramStore(dir, (s) => ctx.log(s)), log: (s) => ctx.log(s), agent: AGENT }, ctx.now);
-      monitors.set(dir, m);
+      monitors.set(ctx.dataDir, m);
     }
     return m.read(ctx.options as unknown as LinksOptions, ctx.now, ctx.signal);
   },

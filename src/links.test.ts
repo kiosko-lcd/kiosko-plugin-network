@@ -266,3 +266,12 @@ test('monitor: several connections at once per interface, the size shared among 
   assert.equal(d.links[0]!.last!.down, 3200);
   assert.ok(Math.abs(d.links[0]!.last!.up! - 851) < 2, String(d.links[0]!.last!.up));
 });
+
+test('the source keeps one monitor per data folder between reads', async () => {
+  const { linksSource } = await import('./source-links.ts');
+  const ctx = (now: number) => ({ dataDir: `/nonexistent/kiosko-links-test-${process.pid}`, now, options: { ...OPTS, only: ['none-such'] }, log: () => {}, intervalMs: 30_000 }) as never;
+  const a = await linksSource.read!(ctx(NOW));
+  const b = await linksSource.read!(ctx(NOW + 30_000));
+  // The same monitor: the first round's time doesn't move with the reads.
+  assert.equal(b.nextAt, a.nextAt);
+});
