@@ -24,8 +24,8 @@ npm install --prefix ~/.config/kiosko/plugins kiosko-plugin-network
 ## What it does on your machine
 
 - **Internet**: contacts `1.1.1.1`, `8.8.8.8`, `api.ipify.org`, `ipv4.icanhazip.com`, `speed.cloudflare.com`, your local network, the ones you set in its options.
-- **Runs**: `ping`, `ping6`, `ip`, `iw`, `nmcli`, `route`, `airport`, `system_profiler`, `netsh`, `cmd`, `powershell`.
-- **Reads**: `/proc/net/route`.
+- **Runs**: `ping`, `ping6`, `ip`, `iw`, `nmcli`, `route`, `airport`, `system_profiler`, `netsh`, `cmd`, `powershell`, `curl`, `curl.exe`, `netstat`, `networksetup`, `ipconfig`.
+- **Reads**: `/proc/net/route`, `/sys/class/net`.
 
 ## Widgets
 
@@ -63,6 +63,18 @@ The last speed test, download and upload in Mbit/s with its latency, how long ag
 Uses: `network/connection`.
 
 *No options.*
+
+### Speed of each connection — `network/links`
+
+The speed of each way out to the internet, cable and Wi-Fi apart: the last download and upload of each, big, and a graph of the day, one line per interface. Measured every hour by default; how often, in the source's options.
+
+![Speed of each connection](docs/links.png)
+
+Uses: `network/links`.
+
+| Option | Type | Default | |
+|---|---|---|---|
+| `graph` | `down` \| `up` | `"down"` | Graph |
 
 ### DNS blocker — `network/blocker`
 
@@ -103,6 +115,18 @@ Latency, jitter and packet loss to your router and the internet, every few secon
 | `blockerUrl` | string | `""` | DNS blocker address. The one of its web page: http://pi.hole, http://192.168.1.2:3000. |
 | `blockerUser` | string | `""` | User (AdGuard Home) |
 | `blockerPassword` | string | *(secret)* | Password or API token. Pi-hole v6: the web password or, better, an app password (Settings → Web interface / API). Pi-hole v5: the API token (Settings → API). AdGuard Home: the password of the user above. |
+
+### Speed of each connection — `network/links`
+
+Download and upload speed of every interface with a way out to the internet (cable, Wi-Fi…), each measured through itself with curl and Cloudflare's speed test, every few minutes (an hour by default), with a day of history, kept in memory (not on the disk). Read every 30 s while a widget uses it. Options are set once in Kiosko → Settings → Data sources.
+
+| Option | Type | Default | |
+|---|---|---|---|
+| `everyMin` | number | `60` | Measure every. Minutes between rounds; each round measures every interface in turn. Each interface moves about 1.5 times the size below (15 MB by default): two interfaces every hour is some 720 MB a day. |
+| `downMb` | number | `10` | Download size. Plus half as much uploaded. Larger is steadier on fast lines (over 300 Mbit/s) and costs more data. |
+| `upload` | boolean | `true` | Measure the upload too |
+| `only` | list | `[]` | Only these interfaces. Empty: every interface with a default route. Otherwise their names (eth0, wlan0, en0) or, on Windows, their addresses. |
+| `historyMs` | duration (ms) | `86400000` | History for the graph |
 
 ## Targets
 
@@ -157,6 +181,7 @@ to disk but the public IP and the last speed test).
 | Public IP | `https://1.1.1.1/cdn-cgi/trace` (Cloudflare) | every 15 min and when the connection comes back | no, see below |
 | Public IP, fallback | `api.ipify.org`, `ipv4.icanhazip.com` | only with `publicIp: any`, when Cloudflare fails | yes |
 | Speed test | `speed.cloudflare.com` | every 6, 12 or 24 h | **yes** |
+| Speed of each connection (`network/links`) | `speed.cloudflare.com`, through each interface | every `everyMin` minutes, while shown | **yes** |
 | DNS blocker | the Pi-hole or AdGuard Home address you type | every minute | yes (nothing set) |
 
 **Why the public IP is on by default.** The default targets already ping
@@ -190,6 +215,26 @@ an hour after a failed try, and the last result is kept on disk, so a
 restart doesn't run it again. A single TCP stream measures less than
 multi-stream tools (Ookla's Speedtest, librespeed) on very fast lines:
 read it as "is my line as usual", not as a certificate.
+
+## The speed of each connection
+
+`network/links` measures **every interface with a default route** (cable,
+Wi-Fi, a USB modem…), not just the one the system prefers: each through
+itself, one after another (never two at once: they share the line out), with
+`curl --interface` against the same Cloudflare endpoints as the speed test.
+`--interface` pins the connection to the device (SO_BINDTODEVICE on Linux,
+IP_BOUND_IF on macOS, the interface's address on Windows), so the Wi-Fi is
+measured through the Wi-Fi even when the cable is the default route. Node's
+own `fetch` can't do that, which is why this one needs `curl` (shipped with
+macOS and Windows 10 and later, a package away on Linux).
+
+- **How often**: `everyMin` minutes (an hour by default), and only while a
+  widget shows it. Each interface moves 1.5 × `downMb` (15 MB by default).
+- **History**: a day by default (`historyMs`, up to a week), kept in memory
+  (`$XDG_RUNTIME_DIR`, a tmpfs on Linux, or the system's temporary folder),
+  never on the disk: it outlives a restart of Kiosko, not one of the machine.
+- **The graph**: one line per interface (download, or upload in the widget's
+  options), a red tick where a measurement failed; the last figures big above it.
 
 ## Pi-hole and AdGuard Home
 

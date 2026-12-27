@@ -51,6 +51,7 @@ to disk but the public IP and the last speed test).
 | Public IP | `https://1.1.1.1/cdn-cgi/trace` (Cloudflare) | every 15 min and when the connection comes back | no, see below |
 | Public IP, fallback | `api.ipify.org`, `ipv4.icanhazip.com` | only with `publicIp: any`, when Cloudflare fails | yes |
 | Speed test | `speed.cloudflare.com` | every 6, 12 or 24 h | **yes** |
+| Speed of each connection (`network/links`) | `speed.cloudflare.com`, through each interface | every `everyMin` minutes, while shown | **yes** |
 | DNS blocker | the Pi-hole or AdGuard Home address you type | every minute | yes (nothing set) |
 
 **Why the public IP is on by default.** The default targets already ping
@@ -84,6 +85,26 @@ an hour after a failed try, and the last result is kept on disk, so a
 restart doesn't run it again. A single TCP stream measures less than
 multi-stream tools (Ookla's Speedtest, librespeed) on very fast lines:
 read it as "is my line as usual", not as a certificate.
+
+## The speed of each connection
+
+`network/links` measures **every interface with a default route** (cable,
+Wi-Fi, a USB modem…), not just the one the system prefers: each through
+itself, one after another (never two at once: they share the line out), with
+`curl --interface` against the same Cloudflare endpoints as the speed test.
+`--interface` pins the connection to the device (SO_BINDTODEVICE on Linux,
+IP_BOUND_IF on macOS, the interface's address on Windows), so the Wi-Fi is
+measured through the Wi-Fi even when the cable is the default route. Node's
+own `fetch` can't do that, which is why this one needs `curl` (shipped with
+macOS and Windows 10 and later, a package away on Linux).
+
+- **How often**: `everyMin` minutes (an hour by default), and only while a
+  widget shows it. Each interface moves 1.5 × `downMb` (15 MB by default).
+- **History**: a day by default (`historyMs`, up to a week), kept in memory
+  (`$XDG_RUNTIME_DIR`, a tmpfs on Linux, or the system's temporary folder),
+  never on the disk: it outlives a restart of Kiosko, not one of the machine.
+- **The graph**: one line per interface (download, or upload in the widget's
+  options), a red tick where a measurement failed; the last figures big above it.
 
 ## Pi-hole and AdGuard Home
 

@@ -9,7 +9,7 @@
     "zh-Hans": "你的网络连接",
     "zh-Hant": "你的網路連線"
   },
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": {
     "en": "Your connection on the panel: latency, jitter and packet loss to your router and the internet as a graph of the last minutes, the Wi-Fi signal and channel, your public IP and when it changed, an occasional speed test (off by default) and what Pi-hole or AdGuard Home blocked, with a full-screen alert when the connection drops.",
     "es": "Tu conexión en el panel: latencia, jitter y pérdida de paquetes hasta tu router e internet en una gráfica de los últimos minutos, la señal y el canal de la Wi-Fi, tu IP pública y cuándo cambió, un test de velocidad de vez en cuando (desactivado por defecto) y lo que ha bloqueado Pi-hole o AdGuard Home, con un aviso a pantalla completa si se cae la conexión.",
@@ -48,6 +48,7 @@
     "graph",
     "speedtest",
     "bandwidth",
+    "ethernet",
     "dns",
     "pihole",
     "adguard",
@@ -74,10 +75,16 @@
       "system_profiler",
       "netsh",
       "cmd",
-      "powershell"
+      "powershell",
+      "curl",
+      "curl.exe",
+      "netstat",
+      "networksetup",
+      "ipconfig"
     ],
     "files": [
-      "/proc/net/route"
+      "/proc/net/route",
+      "/sys/class/net"
     ]
   },
   "riskyOptions": [
@@ -339,6 +346,93 @@
       ],
       "options": null,
       "screenshot": "docs/speed.png",
+      "animated": false,
+      "urgent": false
+    },
+    {
+      "type": "network/links",
+      "name": {
+        "en": "Speed of each connection",
+        "es": "Velocidad de cada conexión",
+        "de": "Geschwindigkeit jeder Verbindung",
+        "zh-Hans": "各连接的速度",
+        "zh-Hant": "各連線的速度"
+      },
+      "description": {
+        "en": "The speed of each way out to the internet, cable and Wi-Fi apart: the last download and upload of each, big, and a graph of the day, one line per interface. Measured every hour by default; how often, in the source's options.",
+        "es": "La velocidad de cada salida a internet, cable y Wi-Fi por separado: la última bajada y subida de cada una, en grande, y una gráfica del día, una línea por interfaz. Se mide cada hora por defecto; cada cuánto, en las opciones de la fuente.",
+        "de": "Die Geschwindigkeit jedes Wegs ins Internet, Kabel und WLAN getrennt: der letzte Download und Upload jeder Schnittstelle, groß, und eine Grafik des Tages, eine Linie pro Schnittstelle. Standardmäßig stündlich gemessen; wie oft, in den Optionen der Quelle.",
+        "zh-Hans": "每个互联网出口的速度，有线和 Wi-Fi 分开显示：各自最近一次的下载和上传速度（大字），以及当天的曲线，每个接口一条线。默认每小时测量一次；频率可在数据源选项中设置。",
+        "zh-Hant": "每個網際網路出口的速度，有線和 Wi-Fi 分開顯示：各自最近一次的下載和上傳速度（大字），以及當天的曲線，每個介面一條線。預設每小時測量一次；頻率可在資料來源選項中設定。"
+      },
+      "icon": "gauge",
+      "category": "system",
+      "tags": [
+        "network",
+        "speedtest",
+        "bandwidth",
+        "wifi",
+        "ethernet",
+        "graph"
+      ],
+      "size": {
+        "min": {
+          "w": 140,
+          "h": 30
+        },
+        "preferred": {
+          "w": 480,
+          "h": 240
+        }
+      },
+      "chrome": "card",
+      "sources": [
+        "network/links"
+      ],
+      "options": {
+        "default": {
+          "graph": "down"
+        },
+        "x-ui": {},
+        "type": "object",
+        "properties": {
+          "graph": {
+            "title": "Graph",
+            "default": "down",
+            "x-ui": {
+              "label": {
+                "en": "Graph",
+                "es": "Gráfica",
+                "de": "Grafik",
+                "zh-Hans": "曲线",
+                "zh-Hant": "曲線"
+              },
+              "labels": {
+                "down": {
+                  "en": "Download",
+                  "es": "Bajada",
+                  "de": "Download",
+                  "zh-Hans": "下载",
+                  "zh-Hant": "下載"
+                },
+                "up": {
+                  "en": "Upload",
+                  "es": "Subida",
+                  "de": "Upload",
+                  "zh-Hans": "上传",
+                  "zh-Hant": "上傳"
+                }
+              }
+            },
+            "type": "string",
+            "enum": [
+              "down",
+              "up"
+            ]
+          }
+        }
+      },
+      "screenshot": "docs/links.png",
       "animated": false,
       "urgent": false
     },
@@ -1001,6 +1095,152 @@
             },
             "x-secret": true,
             "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "type": "network/links",
+      "name": {
+        "en": "Speed of each connection",
+        "es": "Velocidad de cada conexión",
+        "de": "Geschwindigkeit jeder Verbindung",
+        "zh-Hans": "各连接的速度",
+        "zh-Hant": "各連線的速度"
+      },
+      "description": {
+        "en": "Download and upload speed of every interface with a way out to the internet (cable, Wi-Fi…), each measured through itself with curl and Cloudflare's speed test, every few minutes (an hour by default), with a day of history, kept in memory (not on the disk).",
+        "es": "Velocidad de bajada y subida de cada interfaz con salida a internet (cable, Wi-Fi…), cada una medida por sí misma con curl y el test de velocidad de Cloudflare, cada pocos minutos (una hora por defecto), con un día de historia, guardada en memoria (no en el disco).",
+        "de": "Download- und Upload-Geschwindigkeit jeder Schnittstelle mit Weg ins Internet (Kabel, WLAN…), jede über sich selbst gemessen mit curl und dem Geschwindigkeitstest von Cloudflare, alle paar Minuten (standardmäßig stündlich), mit einem Tag Verlauf.",
+        "zh-Hans": "每个可访问互联网的接口（有线、Wi-Fi…）的下载和上传速度，用 curl 和 Cloudflare 测速分别经由各自接口测量，每隔几分钟一次（默认每小时），保留一天的历史。",
+        "zh-Hant": "每個可存取網際網路的介面（有線、Wi-Fi…）的下載和上傳速度，用 curl 和 Cloudflare 測速分別經由各自介面測量，每隔幾分鐘一次（預設每小時），保留一天的歷史。"
+      },
+      "polled": true,
+      "intervalMs": 30000,
+      "options": {
+        "default": {
+          "everyMin": 60,
+          "downMb": 10,
+          "upload": true,
+          "only": [],
+          "historyMs": 86400000
+        },
+        "x-ui": {},
+        "type": "object",
+        "properties": {
+          "everyMin": {
+            "title": "Measure every",
+            "description": "Minutes between rounds; each round measures every interface in turn. Each interface moves about 1.5 times the size below (15 MB by default): two interfaces every hour is some 720 MB a day.",
+            "default": 60,
+            "x-ui": {
+              "label": {
+                "en": "Measure every",
+                "es": "Medir cada",
+                "de": "Messen alle",
+                "zh-Hans": "测量间隔",
+                "zh-Hant": "測量間隔"
+              },
+              "help": {
+                "en": "Minutes between rounds; each round measures every interface in turn. Each interface moves about 1.5 times the size below (15 MB by default): two interfaces every hour is some 720 MB a day.",
+                "es": "Minutos entre rondas; cada ronda mide las interfaces una tras otra. Cada interfaz mueve 1,5 veces el tamaño de abajo (15 MB por defecto): dos interfaces cada hora son unos 720 MB al día.",
+                "de": "Minuten zwischen den Runden; jede Runde misst die Schnittstellen nacheinander. Jede Schnittstelle überträgt etwa das 1,5-Fache der Größe unten (standardmäßig 15 MB): zwei Schnittstellen jede Stunde sind rund 720 MB am Tag.",
+                "zh-Hans": "两轮之间的分钟数；每轮依次测量各个接口。每个接口消耗约为下方大小的 1.5 倍（默认 15 MB）：两个接口每小时测一次约每天 720 MB。",
+                "zh-Hant": "兩輪之間的分鐘數；每輪依次測量各個介面。每個介面消耗約為下方大小的 1.5 倍（預設 15 MB）：兩個介面每小時測一次約每天 720 MB。"
+              },
+              "unit": "min"
+            },
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 1440
+          },
+          "downMb": {
+            "title": "Download size",
+            "description": "Plus half as much uploaded. Larger is steadier on fast lines (over 300 Mbit/s) and costs more data.",
+            "default": 10,
+            "x-ui": {
+              "label": {
+                "en": "Download size",
+                "es": "Tamaño de la descarga",
+                "de": "Download-Größe",
+                "zh-Hans": "下载大小",
+                "zh-Hant": "下載大小"
+              },
+              "help": {
+                "en": "Plus half as much uploaded. Larger is steadier on fast lines (over 300 Mbit/s) and costs more data.",
+                "es": "Más la mitad de subida. Más grande es más estable en líneas rápidas (más de 300 Mbit/s) y gasta más datos.",
+                "de": "Plus die Hälfte im Upload. Größer ist bei schnellen Leitungen (über 300 Mbit/s) stabiler und kostet mehr Daten.",
+                "zh-Hans": "另加一半的上传量。数值越大，在高速线路（300 Mbit/s 以上）上越稳定，但更耗流量。",
+                "zh-Hant": "另加一半的上傳量。數值越大，在高速線路（300 Mbit/s 以上）上越穩定，但更耗流量。"
+              },
+              "advanced": true,
+              "unit": "MB"
+            },
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "upload": {
+            "title": "Measure the upload too",
+            "default": true,
+            "x-ui": {
+              "label": {
+                "en": "Measure the upload too",
+                "es": "Medir también la subida",
+                "de": "Auch den Upload messen",
+                "zh-Hans": "同时测量上传",
+                "zh-Hant": "同時測量上傳"
+              },
+              "advanced": true
+            },
+            "type": "boolean"
+          },
+          "only": {
+            "title": "Only these interfaces",
+            "description": "Empty: every interface with a default route. Otherwise their names (eth0, wlan0, en0) or, on Windows, their addresses.",
+            "default": [],
+            "x-ui": {
+              "label": {
+                "en": "Only these interfaces",
+                "es": "Solo estas interfaces",
+                "de": "Nur diese Schnittstellen",
+                "zh-Hans": "仅这些接口",
+                "zh-Hant": "僅這些介面"
+              },
+              "help": {
+                "en": "Empty: every interface with a default route. Otherwise their names (eth0, wlan0, en0) or, on Windows, their addresses.",
+                "es": "Vacío: todas las interfaces con ruta por defecto. Si no, sus nombres (eth0, wlan0, en0) o, en Windows, sus direcciones.",
+                "de": "Leer: alle Schnittstellen mit Standardroute. Sonst ihre Namen (eth0, wlan0, en0) oder unter Windows ihre Adressen.",
+                "zh-Hans": "留空：所有带默认路由的接口。否则填接口名（eth0、wlan0、en0），Windows 上填其地址。",
+                "zh-Hant": "留空：所有帶預設路由的介面。否則填介面名稱（eth0、wlan0、en0），Windows 上填其位址。"
+              },
+              "advanced": true
+            },
+            "type": "array",
+            "items": {
+              "default": "",
+              "x-ui": {
+                "placeholder": "wlan0"
+              },
+              "type": "string"
+            },
+            "maxItems": 8
+          },
+          "historyMs": {
+            "title": "History for the graph",
+            "default": 86400000,
+            "x-ui": {
+              "label": {
+                "en": "History for the graph",
+                "es": "Historia de la gráfica",
+                "de": "Verlauf für die Grafik",
+                "zh-Hans": "图表的历史时长",
+                "zh-Hant": "圖表的歷史時長"
+              },
+              "unit": "ms"
+            },
+            "type": "integer",
+            "minimum": 3600000,
+            "maximum": 604800000
           }
         }
       }
