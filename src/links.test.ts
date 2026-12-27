@@ -232,7 +232,7 @@ test('links: names and figures, in Spanish', () => {
 test('the history lives in memory: $XDG_RUNTIME_DIR, else the temporary folder, one folder per data folder', async () => {
   const { ramDir } = await import('./source-links.ts');
   const a = ramDir('/home/u/.local/share/kiosko/plugins/network', { XDG_RUNTIME_DIR: '/run/user/1000' });
-  assert.match(a, /^\/run\/user\/1000\/kiosko-network\/[0-9a-f]{16}$/);
+  assert.match(a, /^[\\/]run[\\/]user[\\/]1000[\\/]kiosko-network[\\/][0-9a-f]{16}$/);
   assert.notEqual(a, ramDir('/elsewhere', { XDG_RUNTIME_DIR: '/run/user/1000' }));
   const { tmpdir } = await import('node:os');
   assert.ok(ramDir('/x', {}).startsWith(tmpdir()));
