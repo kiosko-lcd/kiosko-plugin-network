@@ -88,6 +88,8 @@ test("curl's numbers, and several connections at once added up from the first by
   assert.equal(aggregateMbps([{ size: 1e7, first: 0.2, total: 0.4 }]), 400);
   // Four of 10 MB side by side, from the first byte (0.2 s) to the last (0.36 s): 2000 Mbit/s.
   assert.equal(aggregateMbps([0.2, 0.21, 0.22, 0.2].map((first, i) => ({ size: 1e7, first, total: [0.34, 0.36, 0.35, 0.33][i]! }))), 2000);
+  // A straggler (ended at 30 s when the rest were done by 0.36 s) is left out, not stretching the window.
+  assert.equal(aggregateMbps([0.2, 0.21, 0.22, 0.2, 0.2].map((first, i) => ({ size: 1e7, first, total: [0.34, 0.36, 0.35, 0.33, 30][i]! }))), 2000);
   // Upload: less the last round trip.
   assert.equal(aggregateMbps([{ size: 5e6, first: 0.05, total: 0.162 }], 0.012), 400);
 });
