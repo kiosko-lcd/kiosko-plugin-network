@@ -99,8 +99,27 @@ test('schedule: never in the first minute, every N minutes after, a failed round
   assert.equal(nextRoundAt({ everyMs: 60 * 60_000, startedAt: start - 3_600_000, lastAt: start, lastFailed: true }), start + 60 * 60_000);
 });
 
+/** A clock the fake curls move: each one ends at its start plus the time it says it took. */
+const virtualClock = () => ({ t: 0 });
+type VClock = ReturnType<typeof virtualClock>;
+async function took(vc: VClock, start: number, out: string): Promise<string> {
+  await Promise.resolve();
+  vc.t = Math.max(vc.t, start + Number(out.trim().split(/\s+/).at(-1)) * 1000);
+  return out;
+}
+
 /** A fake curl: per interface, how fast; records what it ran. */
-function fakeRun(speeds: Record<string, number | 'fail'>, calls: string[][]): Run {
+function fakeRun(speeds: Record<string, number | 'fail'>, calls: string[][], vc: VClock = virtualClock()): Run {
+  const inner = fakeRunInner(speeds, calls);
+  return async (cmd, args, o) => {
+    const start = vc.t;
+    const r = await inner(cmd, args, o);
+    if (cmd === 'curl' && r.code === 0) r.stdout = await took(vc, start, r.stdout);
+    return r;
+  };
+}
+
+function fakeRunInner(speeds: Record<string, number | 'fail'>, calls: string[][]): Run {
   return async (cmd, args, o) => {
     if (cmd === 'ip') return args.includes('route') ? { stdout: IP_ROUTES, stderr: '', code: 0 } : { stdout: '[]', stderr: '', code: 0 };
     calls.push([cmd, ...args]);
@@ -125,7 +144,8 @@ const OPTS = { everyMin: 30, downMb: 10, streams: 1, upload: true, only: [] as s
 test('monitor: a round measures each interface in turn through itself, keeps the history, then waits', async () => {
   const calls: string[][] = [];
   const mem = memStore();
-  const m = new LinksMonitor({ run: fakeRun({ enp89s0: 900, wlp88s0: 450 }, calls), os: 'linux', exists: async (p) => p.endsWith('enp89s0/device'), store: mem.store }, NOW);
+  const vc = virtualClock();
+  const m = new LinksMonitor({ run: fakeRun({ enp89s0: 900, wlp88s0: 450 }, calls, vc), clock: () => vc.t, os: 'linux', exists: async (p) => p.endsWith('enp89s0/device'), store: mem.store }, NOW);
   let d = await m.read(OPTS, NOW);
   assert.equal(d.links.length, 2);
   assert.equal(d.nextAt, NOW + 60_000);
@@ -153,7 +173,8 @@ test('monitor: a round measures each interface in turn through itself, keeps the
 test('monitor: a failing interface gets a failed point, the other carries on; curl missing is said', async () => {
   const calls: string[][] = [];
   const mem = memStore();
-  const m = new LinksMonitor({ run: fakeRun({ enp89s0: 900, wlp88s0: 'fail' }, calls), os: 'linux', exists: async () => false, store: mem.store }, NOW - 3_600_000);
+  const vc = virtualClock();
+  const m = new LinksMonitor({ run: fakeRun({ enp89s0: 900, wlp88s0: 'fail' }, calls, vc), clock: () => vc.t, os: 'linux', exists: async () => false, store: mem.store }, NOW - 3_600_000);
   await m.read(OPTS, NOW);
   await m.idle();
   const d = await m.read(OPTS, NOW + 1000);
@@ -173,7 +194,8 @@ test('monitor: a failing interface gets a failed point, the other carries on; cu
 
 test('monitor: only the chosen interfaces', async () => {
   const calls: string[][] = [];
-  const m = new LinksMonitor({ run: fakeRun({ enp89s0: 900, wlp88s0: 450 }, calls), os: 'linux', exists: async () => false, store: memStore().store }, NOW - 3_600_000);
+  const vc = virtualClock();
+  const m = new LinksMonitor({ run: fakeRun({ enp89s0: 900, wlp88s0: 450 }, calls, vc), clock: () => vc.t, os: 'linux', exists: async () => false, store: memStore().store }, NOW - 3_600_000);
   const d = await m.read({ ...OPTS, only: ['wlp88s0'], upload: false }, NOW);
   await m.idle();
   assert.deepEqual(d.links.map((l) => l.iface), ['wlp88s0']);
@@ -248,21 +270,34 @@ test('the history lives in memory: $XDG_RUNTIME_DIR, else the temporary folder, 
 
 test('monitor: several connections at once per interface, the size shared among them', async () => {
   const calls: string[][] = [];
+  const vc = virtualClock();
   const run: Run = async (cmd, args, o) => {
     if (cmd === 'ip') return args.includes('route') ? { stdout: IP_ROUTES, stderr: '', code: 0 } : { stdout: '[]', stderr: '', code: 0 };
     calls.push(args);
-    if (args.includes('POST')) return { stdout: `200 ${o.input!.byteLength} 0.05 0.25`, stderr: '', code: 0 };
+    const start = vc.t;
+    if (args.includes('POST')) return { stdout: await took(vc, start, `200 ${o.input!.byteLength} 0.05 0.25`), stderr: '', code: 0 };
     const bytes = Number(/bytes=(\d+)/.exec(args.at(-1)!)![1]);
-    return { stdout: `200 ${bytes} 0.002 0.014 0.2 0.3`, stderr: '', code: 0 };
+    // The fourth connection stalls and fails: the other three are counted.
+    if (calls.filter((a) => !a.includes('POST')).length === 4) return { stdout: '', stderr: 'curl: (28) Operation timed out after 30001 milliseconds', code: 28 };
+    return { stdout: await took(vc, start, `200 ${bytes} 0.002 0.014 0.2 0.3`), stderr: '', code: 0 };
   };
-  const m = new LinksMonitor({ run, os: 'linux', exists: async () => false, store: memStore().store }, NOW - 3_600_000);
+  const m = new LinksMonitor({ run, clock: () => vc.t, os: 'linux', exists: async () => false, store: memStore().store }, NOW - 3_600_000);
   await m.read({ ...OPTS, only: ['enp89s0'], streams: 4, downMb: 40 }, NOW);
   await m.idle();
   const d = await m.read({ ...OPTS, only: ['enp89s0'], streams: 4, downMb: 40 }, NOW + 1000);
   assert.equal(calls.filter((a) => !a.includes('POST')).length, 4);
   assert.ok(calls.filter((a) => !a.includes('POST')).every((a) => a.at(-1)!.endsWith('bytes=10000000')));
   assert.equal(calls.filter((a) => a.includes('POST')).length, 4);
-  // 40 MB in 0.1 s: 3200 Mbit/s; 4 × 5 MB up between 0.05 and 0.25 s less 12 ms: ~851.
-  assert.equal(d.links[0]!.last!.down, 3200);
+  // Three of 10 MB in 0.1 s: 2400 Mbit/s; 4 × 5 MB up between 0.05 and 0.25 s less 12 ms: ~851.
+  assert.equal(d.links[0]!.last!.down, 2400);
   assert.ok(Math.abs(d.links[0]!.last!.up! - 851) < 2, String(d.links[0]!.last!.up));
+});
+
+test('the source keeps one monitor per data folder between reads', async () => {
+  const { linksSource } = await import('./source-links.ts');
+  const ctx = (now: number) => ({ dataDir: `/nonexistent/kiosko-links-test-${process.pid}`, now, options: { ...OPTS, only: ['none-such'] }, log: () => {}, intervalMs: 30_000 }) as never;
+  const a = await linksSource.read!(ctx(NOW));
+  const b = await linksSource.read!(ctx(NOW + 30_000));
+  // The same monitor: the first round's time doesn't move with the reads.
+  assert.equal(b.nextAt, a.nextAt);
 });

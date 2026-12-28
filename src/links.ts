@@ -12,6 +12,7 @@
  * Everything it touches comes in `deps`, and time is the read's `now`, so the
  * tests drive it with a fake clock and fake commands.
  */
+import { performance } from 'node:perf_hooks';
 import { SPEED_HOST } from './speedtest.ts';
 import type { Run } from './ping.ts';
 
@@ -268,7 +269,12 @@ export interface MeasureDeps {
   os: NodeJS.Platform;
   agent?: string;
   signal?: AbortSignal;
+  /** A monotonic clock in ms (performance.now). */
+  clock?: () => number;
 }
+
+/** Seconds a single connection may take: past it, one that stalled is left out (if most finished). */
+export const STREAM_MAX_S = 30;
 
 /** Download (and upload, unless off) through one interface, `streams` connections at once, `downMb` among them all. */
 export async function measureLink(l: Link, o: { downMb: number; upload: boolean; streams?: number }, d: MeasureDeps, at: number): Promise<LinkPoint> {
@@ -282,16 +288,34 @@ export async function measureLink(l: Link, o: { downMb: number; upload: boolean;
   };
   const n = Math.max(1, Math.min(16, Math.round(o.streams ?? 1)));
   const each = Math.max(100_000, Math.round((o.downMb * 1e6) / n));
-  const times = (k: number) => Array.from({ length: k }, (_, i) => i);
-  const downs = (await Promise.all(times(n).map(() => exec([...common, '--max-time', '90', '-w', DOWN_FMT, `${BASE}/__down?bytes=${each}`], 100_000)))).map(parseDown);
+  const clock = d.clock ?? (() => performance.now());
+  const limit = ['--max-time', String(STREAM_MAX_S)];
+  /**
+   * `n` transfers started at once. Each one's first byte comes from curl (s
+   * from its start), its end from this clock (s from the start of them all),
+   * so that a connection that started late doesn't count as quicker. The
+   * ones that failed are left out while most finished.
+   */
+  const group = async <T extends { first: number; total: number }>(args: string[], parse: (out: string) => T, input?: Uint8Array): Promise<T[]> => {
+    const t0 = clock();
+    const res = await Promise.allSettled(
+      Array.from({ length: n }, async () => {
+        const out = await exec(args, (STREAM_MAX_S + 10) * 1000, input);
+        return { ...parse(out), total: (clock() - t0) / 1000 };
+      }),
+    );
+    const ok = res.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    if (ok.length * 2 < n || !ok.length) throw (res.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason;
+    return ok;
+  };
+  const downs = await group([...common, ...limit, '-w', DOWN_FMT, `${BASE}/__down?bytes=${each}`], parseDown);
   const latency = round1(Math.max(0.1, Math.min(...downs.map((x) => x.connect)) * 1000));
   const down = aggregateMbps(downs);
   let up: number | null = null;
   if (o.upload) {
     // Zeros on curl's stdin: no file to write (an isolated plugin may write nowhere but its data folder).
     const body = new Uint8Array(Math.max(50_000, Math.round(each / 2)));
-    const ups = (await Promise.all(times(n).map(() => exec([...common, '--max-time', '90', '-X', 'POST', '-H', 'Content-Type: application/octet-stream', '-T', '-', '-w', UP_FMT, `${BASE}/__up`], 100_000, body)))).map(parseUp);
-    up = aggregateMbps(ups, latency / 1000);
+    up = aggregateMbps(await group([...common, ...limit, '-X', 'POST', '-H', 'Content-Type: application/octet-stream', '-T', '-', '-w', UP_FMT, `${BASE}/__up`], parseUp, body), latency / 1000);
   }
   return { at, down, up, latency };
 }
