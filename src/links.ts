@@ -253,9 +253,14 @@ export function parseUp(text: string): { size: number; first: number; total: num
  * fast line (a 2.5 Gbit/s one needs several), which is why there are a few.
  */
 export function aggregateMbps(parts: { size: number; first: number; total: number }[], lessS = 0): number {
-  const bytes = parts.reduce((a, p) => a + p.size, 0);
-  const from = Math.min(...parts.map((p) => p.first));
-  const to = Math.max(...parts.map((p) => p.total));
+  // A straggler (one that ended past twice the median end: a connection the
+  // server slowed down) would stretch the window of them all: it's left out.
+  const ends = parts.map((p) => p.total).sort((a, b) => a - b);
+  const median = ends[(ends.length - 1) >> 1]!;
+  const kept = parts.filter((p) => p.total <= median * 2);
+  const bytes = kept.reduce((a, p) => a + p.size, 0);
+  const from = Math.min(...kept.map((p) => p.first));
+  const to = Math.max(...kept.map((p) => p.total));
   let t = to - from - lessS;
   if (!(t > 0.02)) t = Math.max(0.02, to);
   return round1((bytes * 8) / (t * 1e6));
